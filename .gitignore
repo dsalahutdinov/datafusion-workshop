@@ -1,0 +1,12 @@
+/target/
+/python/__pycache__/
+.history
+
+/dist/
+
+/graphviz/front/node_modules/
+/graphviz/front/dist/
+
+.DS_Store
+
+/data/hi_small_trans.csv

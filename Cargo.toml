@@ -1,0 +1,32 @@
+[package]
+name = "datafusion-workshop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+datafusion = "56.0.0"
+datafusion-datasource = "56.0.0"
+object_store = { version = "0.14.2", default-features = false, features = ["aws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
+async-trait = "0.1"
+futures = "0.3"
+datafusion-distributed = "6.0.0"
+tonic = "0.14"
+url = "2"
+arrow-flight = { version = "60.2.0", features = ["flight-sql"] }
+prost = "0.14"
+bytes = "1"
+ballista = "56.0.0"
+ballista-core = { version = "56.0.0", features = ["build-binary"] }
+ballista-scheduler = { version = "56.0.0", default-features = false, features = ["build-binary", "rest-api", "prometheus-metrics"] }
+ballista-executor = { version = "56.0.0", default-features = false }
+ballista-cli = { version = "56.0.0", default-features = false, features = ["cli"] }
+datafusion-cli = "56.0.0"
+env_logger = "0.11"
+clap = { version = "4", features = ["derive"] }
+axum = "0.8"
+serde_json = "1"
+
+[lints.rust]
+unused_must_use = "deny"

@@ -1,0 +1,171 @@
+name: workshop
+
+x-workshop-volumes: &workshop-volumes
+  - ..:/workspace
+  - workshop-target:/workspace/workshop/target
+  - cargo-registry:/usr/local/cargo/registry
+  - cargo-bin:/usr/local/cargo/bin
+
+x-distributed-worker: &distributed-worker
+  image: rust:1.99.1-bookworm
+  working_dir: /workspace/workshop
+  command: sh -c "cargo build --release --bin distributed-worker && exec target/release/distributed-worker"
+  healthcheck:
+    test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000"]
+    interval: 2s
+    timeout: 2s
+    retries: 60
+    start_period: 60s
+  depends_on:
+    minio:
+      condition: service_healthy
+  env_file: .env
+  environment:
+    DF_TARGET_PARTITIONS: ${DF_TARGET_PARTITIONS:-4}
+    DF_WORKER_PORT_MAP: 8001=distributed-worker-1:8000,8002=distributed-worker-2:8000,8003=distributed-worker-3:8000,8004=distributed-worker-4:8000
+  volumes: *workshop-volumes
+
+x-ballista-node: &ballista-node
+  image: rust:1.99.1-bookworm
+  working_dir: /workspace/workshop
+  command: sh -c "cargo build --release --bin $$BALLISTA_BIN && exec target/release/$$BALLISTA_BIN"
+  env_file: .env
+  volumes: *workshop-volumes
+
+x-ballista-executor-env: &ballista-executor-env
+  BALLISTA_BIN: ballista-executor
+  BALLISTA_SCHEDULER_HOST: ballista-scheduler
+  BALLISTA_EXTERNAL_HOST: host.docker.internal
+  BALLISTA_VCORES: ${BALLISTA_VCORES:-2}
+  BALLISTA_MEMORY_POOL_SIZE: ${BALLISTA_MEMORY_POOL_SIZE:-2147483648}
+  RUST_LOG: ${RUST_LOG:-ballista=info}
+
+x-ballista-executor: &ballista-executor
+  <<: *ballista-node
+  environment: *ballista-executor-env
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  healthcheck:
+    test: ["CMD", "bash", "-c",
+           "</dev/tcp/127.0.0.1/$$BALLISTA_PORT && curl -fsS http://$$BALLISTA_SCHEDULER_HOST:50050/api/executors | grep -q $$BALLISTA_PORT"]
+    interval: 5s
+    timeout: 5s
+    retries: 12
+    start_period: 600s
+  depends_on:
+    ballista-scheduler:
+      condition: service_healthy
+    minio:
+      condition: service_healthy
+
+services:
+  cargo:
+    image: rust:1.99.1-bookworm
+    working_dir: /workspace/workshop
+    command: cargo --version
+    env_file: .env
+    volumes: *workshop-volumes
+
+  distributed-flight-server:
+    image: rust:1.99.1-bookworm
+    working_dir: /workspace/workshop
+    command: sh -c "cargo build --release --bin distributed-flight-server && exec target/release/distributed-flight-server"
+    ports:
+      - "31337:31337"
+    env_file: .env
+    volumes: *workshop-volumes
+    environment:
+      DF_TARGET_PARTITIONS: ${DF_TARGET_PARTITIONS:-4}
+      DF_FLIGHT_SERVER_URL: ${DF_FLIGHT_SERVER_URL:-http://localhost:31337}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/31337"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 600s
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  distributed-worker-1:
+    <<: *distributed-worker
+    ports:
+      - "8001:8000"
+  distributed-worker-2:
+    <<: *distributed-worker
+    ports:
+      - "8002:8000"
+  distributed-worker-3:
+    <<: *distributed-worker
+    ports:
+      - "8003:8000"
+  distributed-worker-4:
+    <<: *distributed-worker
+    ports:
+      - "8004:8000"
+
+  ballista-scheduler:
+    <<: *ballista-node
+    environment:
+      BALLISTA_BIN: ballista-scheduler
+      BALLISTA_BIND_HOST: 0.0.0.0
+      BALLISTA_EXTERNAL_HOST: ballista-scheduler
+      RUST_LOG: ${RUST_LOG:-ballista=info}
+    ports:
+      - "50050:50050"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null",
+             "http://127.0.0.1:50050/api/executors"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 600s
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  ballista-executor-1:
+    <<: *ballista-executor
+    hostname: ballista-executor-1
+    environment:
+      <<: *ballista-executor-env
+      BALLISTA_PORT: 50051
+      BALLISTA_GRPC_PORT: 50061
+    ports:
+      - "50051:50051"
+      - "50061:50061"
+  ballista-executor-2:
+    <<: *ballista-executor
+    hostname: ballista-executor-2
+    environment:
+      <<: *ballista-executor-env
+      BALLISTA_PORT: 50052
+      BALLISTA_GRPC_PORT: 50062
+    ports:
+      - "50052:50052"
+      - "50062:50062"
+  ballista-executor-3:
+    <<: *ballista-executor
+    hostname: ballista-executor-3
+    environment:
+      <<: *ballista-executor-env
+      BALLISTA_PORT: 50053
+      BALLISTA_GRPC_PORT: 50063
+    ports:
+      - "50053:50053"
+      - "50063:50063"
+  ballista-executor-4:
+    <<: *ballista-executor
+    hostname: ballista-executor-4
+    environment:
+      <<: *ballista-executor-env
+      BALLISTA_PORT: 50054
+      BALLISTA_GRPC_PORT: 50064
+    ports:
+      - "50054:50054"
+      - "50064:50064"
+
+volumes:
+  workshop-target:
+  cargo-registry:
+  cargo-bin:
