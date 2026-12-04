@@ -21,7 +21,7 @@ COMPOSE_GRAPHVIZ := $(COMPOSE) -f docker-compose.graphviz.yml
 COMPOSE_ALL := docker compose -f docker-compose.yml -f docker-compose.minio.yml -f docker-compose.graphviz.yml -f docker-compose.spark.yml
 
 .DEFAULT_GOAL := help
-.PHONY: help minio-up provision provision-datafusion_cluster distributed-up ballista-up build build-docker down clean reset spark spark-provision spark-build_graph spark-pagerank spark-export slides pdf graphviz-provision graphviz graphviz-down
+.PHONY: help minio-up provision provision-datafusion_cluster distributed-up distributed-down ballista-up ballista-down build build-docker down clean reset spark spark-provision spark-build_graph spark-pagerank spark-export slides pdf graphviz-provision graphviz graphviz-down
 
 help: ## эта справка
 	@awk -F ':.*## ?|:$$' '/^[a-zA-Z][a-zA-Z0-9_-]*:/ { printf "  %-30s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -41,8 +41,14 @@ provision-datafusion_cluster: ## [один раз] прогрев linux-бино
 distributed-up: ## 4 воркера datafusion-distributed для примеров 03/04 (minio по depends_on)
 	$(COMPOSE) up -d --wait distributed-worker-1 distributed-worker-2 distributed-worker-3 distributed-worker-4
 
+distributed-down: ## остановить 4 воркера datafusion-distributed (minio остаётся)
+	$(COMPOSE) rm -sf distributed-worker-1 distributed-worker-2 distributed-worker-3 distributed-worker-4
+
 ballista-up: ## ballista-кластер: планировщик + 4 исполнителя (клиент ballista-cli — на хосте; minio стартует по depends_on)
 	$(COMPOSE) up -d --wait ballista-scheduler ballista-executor-1 ballista-executor-2 ballista-executor-3 ballista-executor-4
+
+ballista-down: ## остановить ballista-кластер: планировщик + 4 исполнителя (minio остаётся)
+	$(COMPOSE) rm -sf ballista-scheduler ballista-executor-1 ballista-executor-2 ballista-executor-3 ballista-executor-4
 
 build: ## клиентские примеры и CLI: debug на хосте
 	$(CARGO) build --examples --bin datafusion-cli --bin datafusion-distributed-cli --bin ballista-cli --bin precompute_transactions_data

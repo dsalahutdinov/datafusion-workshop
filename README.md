@@ -123,7 +123,8 @@ API `:8787` + vite-фронт `:5173`, граф читает из `spark/graph/`
 `graphviz-*`). Сборки в docker — с `-j 4` (больше — OOM контейнера).
 
 Make-цели: `minio-up`, `provision`, `provision-datafusion_cluster`,
-`distributed-up`, `ballista-up`, `build` (примеры и клиентские CLI в debug),
+`distributed-up`, `distributed-down`, `ballista-up`, `ballista-down`,
+`build` (примеры и клиентские CLI в debug),
 `build-docker`, `down`, `clean` (дополнительно удаляет том MinIO с
 данными), `spark-provision`, `spark-build_graph`, `spark-pagerank`,
 `spark-export`, `slides`, `pdf`, `graphviz-provision`, `graphviz`,

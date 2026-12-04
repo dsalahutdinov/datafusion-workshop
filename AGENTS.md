@@ -53,7 +53,8 @@ datafusion-distributed, резолвер воркеров с localhost-фолб�
 `spark-*`, `graphviz-*`); все узлы тянут minio по `depends_on`.
 
 Make-цели: `minio-up`, `provision`, `provision-datafusion_cluster`,
-`distributed-up`, `ballista-up`, `build`, `build-docker`, `down`, `clean`,
+`distributed-up`, `distributed-down`, `ballista-up`, `ballista-down`, `build`,
+`build-docker`, `down`, `clean`, `reset`,
 `spark-provision`, `spark-build_graph`, `spark-pagerank`, `spark-export`,
 `slides`, `pdf`, `graphviz-provision`, `graphviz`, `graphviz-down`, `help`
 (описания целей — в `##`-аннотациях). Flight SQL сервер — compose-сервис,
