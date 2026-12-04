@@ -16,7 +16,7 @@ export BALLISTA_SCHEDULER BALLISTA_SCHEDULER_HOST
 
 CARGO := cargo
 COMPOSE := docker compose -f docker-compose.yml -f docker-compose.minio.yml
-COMPOSE_SPARK := docker compose -f docker-compose.spark.yml -f docker-compose.minio.yml
+COMPOSE_SPARK := $(COMPOSE) -f docker-compose.spark.yml
 COMPOSE_GRAPHVIZ := $(COMPOSE) -f docker-compose.graphviz.yml
 COMPOSE_ALL := docker compose -f docker-compose.yml -f docker-compose.minio.yml -f docker-compose.graphviz.yml -f docker-compose.spark.yml
 
