@@ -17,14 +17,11 @@ COPY (
     SELECT src, dst,
            sum(amount_paid) AS total,
            count(*) AS txs,
-           count(*) FILTER (WHERE is_laundering = 1) AS fraud_txs,
-           max(is_laundering) AS is_laundering,
            substr(md5(src), 1, 1) AS bkt
     FROM (
         SELECT from_account AS src,
                to_account AS dst,
-               amount_paid,
-               is_laundering
+               amount_paid
         FROM transactions_by_txdate
     )
     GROUP BY src, dst
@@ -49,3 +46,13 @@ FROM graph_edges
 GROUP BY src
 ORDER BY out_transfers DESC
 LIMIT 5;
+
+EXPLAIN COPY (
+    SELECT account, substr(md5(account), 1, 1) AS bkt
+    FROM (
+        SELECT from_account AS account FROM transactions_by_txdate
+        UNION ALL
+        SELECT to_account AS account FROM transactions_by_txdate
+    )
+    GROUP BY account
+) TO 's3://workshop/graph/ballista/vertices/' STORED AS PARQUET PARTITIONED BY (bkt);

@@ -33,7 +33,9 @@ async fn main() -> Result<()> {
     .await?;
 
     println!("Болванка: замените запрос на сравнение spark_graph_pageranks и ballista_pageranks");
-    let query = "SELECT 1 = 1";
+    let query = "
+         SELECT 1 = 2
+    ";
 
     let df = ctx.sql(query).await?;
     df.clone().show().await?;

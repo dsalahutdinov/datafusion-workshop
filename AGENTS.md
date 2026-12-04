@@ -113,8 +113,8 @@ Spark-пайплайна: `vertices`/`edges` (hive-партиции `bkt=0..f`) 
 
 Числовые эталоны привязаны к данным: граф — 515088 вершин / 1015736 рёбер;
 сумма рангов PageRank = n (пример 09 повторяет нормализацию GraphFrames,
-SPARK-18847); топ-1 по рангу — `070:100428810`. Важна согласованность между
-04/05 и 09, а не конкретные значения.
+SPARK-18847); топ-1 по рангу — `070:100428660` (219.386). Важна согласованность
+между 04/05 и 09, а не конкретные значения.
 
 ## Валидация: все примеры запускаются
 
@@ -135,6 +135,7 @@ SPARK-18847); топ-1 по рангу — `070:100428810`. Важна согл�
 | `cargo run --example 03_distributed_query` | те же топ-5, исполнено на 4 воркерах |
 | `cargo run --example 04_distributed_precompute_graph` | `vertices = 515088`, `edges = 1015736` |
 | `cargo run --example 05_distributed_flight_client -- "SELECT count(*) FROM graph_vertices"` | 515088 через Flight SQL |
-| `cargo run --example 09_pagerank_cache` | материализация графа и итераций в кешах, `Converged at k`, COPY в `s3://workshop/graph/ballista/pageranks`, топ-5 |
+| `cargo run --bin ballista-cli -- --host localhost --file ballista/00_graph_build.sql` | граф в `s3://workshop/graph/ballista/{vertices,edges}` — источник для примера 09 |
+| `cargo run --example 09_pagerank_cache` | материализация графа и итераций в кешах, `Converged at k` (~75), COPY в `s3://workshop/graph/ballista/pageranks`, топ-5 |
 | `cargo run --example 10_compare_pageranks` | без spark-таблиц — подсказка «make provision» и выход 0; после `make provision` — план запроса и выборки |
-| `make graphviz` | `curl http://localhost:8787/api/vertex/070:100428810` — рёбра с `is_laundering`; фронт на 5173 |
+| `make graphviz` | `curl http://localhost:8787/api/vertex/070:100428810` — рёбра с `total`/`txs` (первые 1000 по `total`); фронт на 5173 |

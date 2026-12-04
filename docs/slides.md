@@ -1019,14 +1019,12 @@ Distributed Execution Plan (EXPLAIN)
 
 ```bash
 cargo run --bin datafusion-distributed-cli --   -c "
-      EXPLAIN SELECT src, dst, total, txs, substr(md5(src), 1, 1) AS bkt
-      FROM ( SELECT from_account AS src,
-                    to_account AS dst,
-                    sum(amount_paid) AS total,
-                    count(*) AS txs
-             FROM transactions_by_txdate
-             GROUP BY src, dst
-           )
+    EXPLAIN SELECT DISTINCT id, substr(md5(id), 1, 1) AS bkt
+    FROM (
+        SELECT from_account AS id FROM transactions_by_txdate
+        UNION ALL
+        SELECT to_account AS id FROM transactions_by_txdate
+    )
   "
 ```
 
@@ -1044,12 +1042,14 @@ EXPLAIN в ванильном DataFusion байпасит распределён
 DistributedExec
   CoalescePartitionsExec
     [Stage 2] => NetworkCoalesceExec: output_partitions=16, input_tasks=4
-      ProjectionExec: expr=[src, dst, total, txs, bkt]
-        AggregateExec: mode=FinalPartitioned, gby=[from_account, to_account]
-          [Stage 1] => NetworkShuffleExec: output_partitions=4, input_tasks=4
-            RepartitionExec: partitioning=Hash([from_account, to_account], 16)
-              AggregateExec: mode=Partial, gby=[from_account, to_account]
-                DistributedLeafExec: DataSourceExec: 4 file groups
+      AggregateExec: mode=FinalPartitioned, gby=[id@0 as id, bkt@1 as bkt], aggr=[]
+        [Stage 1] => NetworkShuffleExec: output_partitions=4, input_tasks=4
+          RepartitionExec: partitioning=Hash([id@0, bkt@1], 16), input_partitions=4
+            AggregateExec: mode=Partial, gby=[id@0 as id, bkt@1 as bkt], aggr=[]
+              ProjectionExec: expr=[id@0 as id, substr(md5(id@0), 1, 1) as bkt]
+                DistributedUnionExec: t0:[c0(0/2)] t1:[c0(1/2)] t2:[c1(0/2)] t3:[c1(1/2)]
+                  DistributedLeafExec: DataSourceExec: скан parquet, projection=[from_account@1 as id], 4 группы файлов
+                  DistributedLeafExec: DataSourceExec: скан parquet, projection=[to_account@2 as id], 4 группы файлов
 ```
 
 <!-- end_slide -->
@@ -1065,16 +1065,16 @@ workers: "воркеры ×4 —\nисполняют обе стадии" {
     stroke-dash: 4
   }
   stage1: "Stage 1" {
-    grid-rows: 3
-    ds: "DistributedLeafExec:\nDataSourceExec: 4 file groups"
-    partial: "AggregateExec: Partial\ngby=[from_account, to_account]"
-    rep: "RepartitionExec:\nHash([from_account, to_account], 16)"
+    grid-rows: 4
+    ds: "DistributedLeafExec:\nскан ×2: from_account, to_account"
+    proj: "ProjectionExec:\nid, bkt = substr(md5(id),1,1)"
+    partial: "AggregateExec: Partial\ngby=[id, bkt]"
+    rep: "RepartitionExec:\nHash([id, bkt], 16)"
   }
   stage2: "Stage 2" {
-    grid-rows: 3
-    shuffle: "NetworkShuffleExec:\nhash(src, dst) → 4 партиции"
-    final: "AggregateExec: FinalPartitioned\ngby=[from_account, to_account]"
-    proj: "ProjectionExec: src, dst, total, txs, bkt"
+    grid-rows: 2
+    shuffle: "NetworkShuffleExec:\nhash(id, bkt) → 4 партиции"
+    final: "AggregateExec: FinalPartitioned\ngby=[id, bkt]"
   }
   stage1 -> stage2: "hash-партиции"
 }
@@ -1121,16 +1121,16 @@ Limit: skip=0, fetch=5
 <!-- column: 0 -->
 ```d2 +render
 direction: up
-coord: "координатор" {
-  coal: "NetworkCoalesceExec\nсбор 4 стримов"
-  merge: "SortPreservingMergeExec\nслияние до топ-5"
-  res: "результат:\n5 строк → show()"
-  coal -> merge -> res
+coord: "координатор —\nисполняет последнюю стадию" {
+  coal: "NetworkCoalesceExec:\noutput_partitions=16, input_tasks=4"
+  fold: "CoalescePartitionsExec:\n16 партиций → одна"
+  res: "результат:\nстрим батчей → show()"
+  coal -> fold -> res
 }
-w1: "воркер-1\nтоп-5, сорт"
-w2: "воркер-2\nтоп-5, сорт"
-w3: "воркер-3\nтоп-5, сорт"
-w4: "воркер-4\nтоп-5, сорт"
+w1: "воркер-1\nStage 1 + Stage 2"
+w2: "воркер-2\nStage 1 + Stage 2"
+w3: "воркер-3\nStage 1 + Stage 2"
+w4: "воркер-4\nStage 1 + Stage 2"
 w1 -> coord.coal: "gRPC"
 w2 -> coord.coal
 w3 -> coord.coal
@@ -1141,7 +1141,10 @@ w4 -> coord.coal
   в Proto и рассылает воркерам по gRPC
 - стримит воркерам задачи: какие партиции и файлы исполнять
   (work unit feed)
-- сам данные не сканирует: S3-стор нужен лишь при планировании
+- последнюю стадию исполняет сам: её задачи воркерам
+  не уходят — сбор стримов и финальные узлы плана локально
+- данные не сканирует: S3-стор нужен лишь при планировании
+  (исключение — финальная стадия, если в ней остались сканы)
 <!-- reset_layout -->
 
 <!-- end_slide -->
@@ -1234,7 +1237,45 @@ cargo run --bin datafusion-distributed-cli -- \
         GROUP BY account
       ) TO 's3://workshop/distributed/graph/vertices/' STORED AS PARQUET PARTITIONED BY (bkt)"
 ```
+<!-- end_slide -->
 
+
+Distributed: собираем вершины графа (EXPLAIN)
+---
+```bash
+cargo run --bin datafusion-distributed-cli -- \
+  -c "EXPLAIN COPY (
+        SELECT account, substr(md5(account), 1, 1) AS bkt
+        FROM (
+          SELECT from_account AS account FROM transactions_by_txdate
+          UNION ALL
+          SELECT to_account AS account FROM transactions_by_txdate
+        )
+        GROUP BY account
+      ) TO 's3://workshop/distributed/graph/vertices/' STORED AS PARQUET PARTITIONED BY (bkt)"
+```
+<!-- end_slide -->
+
+
+Distributed: собираем вершины графа (план)
+---
+
+**DataSinkExec: ParquetSink** — запись parquet на координаторе
+
+```text
+DistributedExec
+  DataSinkExec: sink=ParquetSink(file_groups=[])
+    CoalescePartitionsExec
+      [Stage 2] => NetworkCoalesceExec: output_partitions=16, input_tasks=4
+        ProjectionExec: expr=[account@0 as account, substr(md5(account@0), 1, 1) as bkt]
+          AggregateExec: mode=FinalPartitioned, gby=[account@0 as account], aggr=[]
+            [Stage 1] => NetworkShuffleExec: output_partitions=4, input_tasks=4
+              RepartitionExec: partitioning=Hash([account@0], 16), input_partitions=4
+                AggregateExec: mode=Partial, gby=[account@0 as account], aggr=[]
+                  DistributedUnionExec: t0:[c0(0/2)] t1:[c0(1/2)] t2:[c1(0/2)] t3:[c1(1/2)]
+                    DistributedLeafExec: DataSourceExec: скан parquet, projection=[from_account@1 as account], 4 группы файлов
+                    DistributedLeafExec: DataSourceExec: скан parquet, projection=[to_account@2 as account], 4 группы файлов
+```
 
 <!-- end_slide -->
 
@@ -1252,7 +1293,7 @@ cargo run --bin datafusion-distributed-cli -- \
 
 <!-- end_slide -->
 
-Distributed: собираем ребра графа (enges)
+Distributed: собираем ребра графа (edges)
 ---
 ```bash
 cargo run --bin datafusion-distributed-cli -- \
@@ -1272,7 +1313,7 @@ cargo run --bin datafusion-distributed-cli -- \
 ```
 <!-- end_slide -->
 
-Distributed: собираем ребра графа (enges)
+Distributed: собираем ребра графа (edges)
 ---
 ```bash
 cargo run --bin datafusion-distributed-cli -- \
@@ -1285,24 +1326,6 @@ cargo run --bin datafusion-distributed-cli -- \
 <!-- end_slide -->
 
 
-Сохранение вершин на S3
----
-
-```text
-DistributedExec
-  CoalescePartitionsExec
-    [Stage 2] => NetworkCoalesceExec        ← координатор
-      ProjectionExec: total, txs, fraud_txs, is_laundering, bkt
-        AggregateExec: mode=FinalPartitioned, gby=[src, dst]
-          [Stage 1] => NetworkShuffleExec   ← шаффл по паре
-            RepartitionExec: Hash([src, dst], 16)
-              AggregateExec: mode=Partial   ×4 воркера
-                DistributedLeafExec: 1 скан: пара, сумма, флаг
-```
-
-<!-- end_slide -->
-
-
 Проблема: пишем с одной машины
 ---
 
@@ -1312,7 +1335,7 @@ w1: "воркер 1"
 w2: "воркер 2"
 w3: "воркер 3"
 w4: "воркер 4"
-coord: "координатор — узкое место:\nвсе данные стекаются сюда"
+coord: "координатор — узкое место:\nданные стекаются в него\nхоть и агрегированные"
 s3: "S3: граф"
 w1 -> coord: "весь поток"
 w2 -> coord
@@ -1365,14 +1388,14 @@ DF_TARGET_PARTITIONS=1 cargo run --bin datafusion-cli -- -q \
   на стадиях, через NetworkCoalesceExec на координатор приходят
   единицы строк: килобайты по сети вместо 1 млн
 - плохо — проекция: `SELECT src, dst, total, txs, bkt
-  FROM distributed_graph_edges` — все 1 015 736 строк файла
+  FROM distributed_graph_edges` — все строки 
   стекают на координатор целиком: распределённый скан есть,
   а собирает и отдаёт результат одна машина
 
 <!-- end_slide -->
 
 
-Apache Ballista (убийца Spark?)
+Apache Ballista (вдохновленная Spark)
 ---
 
 
@@ -1398,11 +1421,120 @@ cluster.execs -> client: "результат стадий —\nArrow Flight (п�
 ```
 
 Документация: https://datafusion.apache.org/ballista/
-Архитектура scheduler/executors:
-https://datafusion.apache.org/ballista/contributors-guide/architecture.html
 
 <!-- end_slide -->
 
+
+Ballista: сохранение графа
+---
+
+```bash +exec +pty:standby:100:32
+cargo run --bin ballista-cli -- \
+    --host localhost \
+    --file ballista/00_graph_build.sql
+```
+
+
+<!-- end_slide -->
+
+
+Ballista: план записи вершин (EXPLAIN) логический план
+---
+
+```text
+CopyTo: format=parquet output_url=s3://workshop/graph/ballista/vertices/ options: ()
+  Projection: account, substr(md5(account), Int64(1), Int64(1)) AS bkt
+    Aggregate: groupBy=[[account]], aggr=[[]]
+      Union
+        Projection: transactions_by_txdate.from_account AS account
+          TableScan: transactions_by_txdate projection=[from_account]
+        Projection: transactions_by_txdate.to_account AS account
+          TableScan: transactions_by_txdate projection=[to_account]
+```
+
+<!-- end_slide -->
+
+
+Ballista: физический план (ванильный)
+---
+
+```text
+DataSinkExec: sink=ParquetSink(file_groups=[])
+  CoalescePartitionsExec
+    ProjectionExec: expr=[account@0 as account, substr(md5(account@0), 1, 1) as bkt]
+      AggregateExec: mode=FinalPartitioned, gby=[account@0 as account], aggr=[]
+        RepartitionExec: partitioning=Hash([account@0], 4), input_partitions=8
+          AggregateExec: mode=Partial, gby=[account@0 as account], aggr=[]
+            UnionExec
+              ProjectionExec: expr=[from_account@0 as account]
+                DataSourceExec: скан parquet, projection=[from_account], 4 группы файлов
+              ProjectionExec: expr=[to_account@0 as account]
+                DataSourceExec: скан parquet, projection=[to_account], 4 группы файлов
+```
+
+ - нарезается на стадии
+<!-- end_slide -->
+
+
+Ballista: стадия 1
+---
+
+```text
+=========ResolvedStage[stage_id=1.0, partitions=8]=========
+SortShuffleWriterExec: partitioning=Hash([account@0], 4)
+  AggregateExec: mode=Partial, gby=[account@0 as account], aggr=[]
+    UnionExec
+      DataSourceExec: скан parquet, projection=[from_account@1 as account], 4 группы файлов
+      DataSourceExec: скан parquet, projection=[to_account@2 as account], 4 группы файлов
+```
+
+- 8 входных партиций: два скана по 4 группы файлов
+- Partial дедуплицирует внутри каждой партиции, затем
+  `SortShuffleWriterExec` раскладывает выход в 4 хеш-бакета
+  по `account` и пишет шаффл-файлы
+- промежуточные данные
+  материализуются, а не стримятся как в datafusion-distributed
+
+<!-- end_slide -->
+
+
+Ballista: стадия 2
+---
+
+```text
+=========UnResolvedStage[stage_id=2.0, children=1]=========
+ShuffleWriterExec: partitioning: Hash([account@0], 4)
+  ProjectionExec: expr=[account@0 as account, substr(md5(account@0), 1, 1) as bkt]
+    AggregateExec: mode=FinalPartitioned, gby=[account@0 as account], aggr=[]
+      UnresolvedShuffleExec: stage=1, partitioning: Hash([account@0], 4)
+```
+
+- `UnResolvedStage` ждёт детей: планировщик запустит её, когда
+  придут `partition_locations` стадии 1; `UnresolvedShuffleExec` -
+  заглушка чтения шаффла предыдущей стадии
+- 4 задачи, по одной на бакет: FinalPartitioned сливает
+  партиалы, затем вычисляется `bkt`, выход снова пишется
+  в шаффл (`ShuffleWriterExec`)
+
+<!-- end_slide -->
+
+
+Ballista: стадия 3
+---
+
+```text
+=========UnResolvedStage[stage_id=3.0, children=1]=========
+ShuffleWriterExec: partitioning: UnknownPartitioning(1)
+  DataSinkExec: sink=ParquetSink(file_groups=[])
+    CoalescePartitionsExec
+      UnresolvedShuffleExec: stage=2, partitioning: Hash([account@0], 4)
+```
+
+- финальная стадия в одну партицию: `CoalescePartitionsExec`
+  собирает 4 бакета стадии 2, `DataSinkExec`
+ - пишет parquet, раскладывая строки по бакетам `bkt`
+
+<!-- end_slide -->
 
 Apache Ballista Architecture
 ---
@@ -1411,26 +1543,10 @@ Apache Ballista Architecture
 
 <!-- end_slide -->
 
-
-ballista-cli: запуск и запрос
----
-
-```bash +exec +pty:standby:100:32
-cargo run --bin ballista-cli -- --host localhost --file ballista/00_graph_build.sql
-
-
-
-
-```
-
-
-<!-- end_slide -->
-
-
 Алгоритм PageRank
 ---
 
-Итеративный расчёт «важности» вершин: каждая вершина делит свой ранг
+Итеративный расчёт важности вершин: каждая вершина делит свой ранг
 поровну по исходящим рёбрам, новый ранг — сумма входящих долей плюс
 телепорт-доля alpha:
 
@@ -1454,15 +1570,15 @@ a -> b: "PR[A]/2"
 a -> i: "PR[A]/2"
 b -> i: "PR[B]"
 ```
-
+https://memgraph.com/blog/pagerank-algorithm-for-graph-databases
 <!-- end_slide -->
+
 
 
 PageRank на SQL: рёбра
 ---
 
-Пайплайн — скрипты `ballista/01…06.sql`: каждый шаг — один COPY в
-кеш, гоняются ballista-cli'ем. Шаг 1 — дедуп рёбер без петель:
+Шаг 1: дудбликация рёбер без петель:
 
 ```sql
 COPY (
@@ -1478,7 +1594,7 @@ COPY (
 PageRank на SQL: степени
 ---
 
-Шаг 2 — исходящие степени: ранг вершины делится поровну между
+Шаг 2: исходящие степени: ранг вершины делится поровну между
 соседями:
 
 ```sql
@@ -1570,19 +1686,14 @@ COPY (
 Параметры примера (`ALPHA`, `MAX_ITER`, `CONVERGENCE` в
 `99_ballista_pagerank`):
 
-- alpha = 0.15 — телепорт-доля: вклад «перехода в никуда», база
-  ранга каждой вершины; damp = 1 − alpha = 0.85 — доля ранга,
+- alpha = 0.15: 0.85 — доля ранга,
   текущая по рёбрам; у вершин без входящих до нормализации ранг
   ровно alpha
 - MAX_ITER = 50 — лимит итераций (старт: PR = 1.0 у всех вершин);
-  на AML порог не достигается — max_diff затухает ~×0.85 за
+  max_diff затухает ~×0.85 за
   итерацию, финал по рангам 50-й итерации
-- CONVERGENCE = 1e-4 — точность останова: max_diff =
-  max|rank_K − rank_(K−1)| опустился ниже порога → сходимость
-- dangling — вершины без исходящих рёбер: рассылать нечего, масса
-  теряется (на AML сумма ≈ 157811 из n = 515088); финальная
-  нормализация × n/сумма (как в GraphFrames) возвращает сумму
-  ровно n, топ-1 — хаб 070:100428660 = 219.4
+- CONVERGENCE = 1e-4: сходимость max_diff =
+  max|rank_K − rank_(K−1)
 
 <!-- end_slide -->
 
@@ -1646,19 +1757,39 @@ cargo run --bin datafusion-cli -- -q \
 Задача 03: Визуализируем сходимость
 ---
 
-Определим сходимость median-ранга всех вершин
-
-
+Пример 09 оставил в кеше все итерации. Снимем статистику
+распределения по итерациям:
 
 ```bash +exec +pty:standby:100:24
 cargo run --bin datafusion-cli -- -q \
-  -c "CREATE EXTERNAL TABLE ballista_pageranks STORED AS PARQUET \
-      LOCATION 's3://workshop/graph/ballista/pageranks/'" \
-  -c "SELECT id, round(rank, 4) AS rank FROM ballista_pageranks \
-      ORDER BY rank DESC, id LIMIT 1;" \
-  -c "SELECT id, round(rank, 4) AS rank FROM ballista_pageranks \
-      ORDER BY abs(rank - (SELECT median(rank) FROM ballista_pageranks)), id LIMIT 1;"
+  -c "CREATE EXTERNAL TABLE it0 STORED AS PARQUET \
+      LOCATION 's3://workshop/graph/ballista/cache/pageranks_iteration_0/'" \
+  -c "CREATE EXTERNAL TABLE it1 STORED AS PARQUET \
+      LOCATION 's3://workshop/graph/ballista/cache/pageranks_iteration_1/'" \
+  -c "CREATE EXTERNAL TABLE it2 STORED AS PARQUET \
+      LOCATION 's3://workshop/graph/ballista/cache/pageranks_iteration_2/'" \
+  -c "SELECT 0 AS iter,
+             median(rank) AS median_rank,
+             max(rank) AS max_rank,
+             CAST(NULL AS DOUBLE) AS max_diff
+      FROM it0
+      UNION ALL
+      SELECT 1, median(cur.rank), max(cur.rank),
+             max(abs(cur.rank - prev.rank))
+      FROM it1 cur JOIN it0 prev ON prev.id = cur.id
+      UNION ALL
+      SELECT 2, median(cur.rank), max(cur.rank),
+             max(abs(cur.rank - prev.rank))
+      FROM it2 cur JOIN it1 prev ON prev.id = cur.id
+      ORDER BY iter;"
 ```
+
+<!-- pause -->
+
+- median(rank): после 1-й итерации садится на alpha-массу —
+  вершины без входящих имеют ровно alpha и дальше не двигаются
+- max_diff (как 05_graph_max_diff.sql): затухание ~×0.85 за итерацию —
+  и так все 50 итераций, до CONVERGENCE = 1e-4
 
 <!-- end_slide -->
 
@@ -1703,11 +1834,10 @@ cargo run --bin datafusion-cli -- -q \
 ---
 
 Пример поднимает сессию, регистрирует `spark_graph_*` и `ballista_pageranks`, исполняет
-фейковый запрос и печатает оба плана. Нужен граф Spark — его накатывает
-`make provision`:
+фейковый запрос и печатает оба плана. Нужен `make provision`:
 
 ```rust
-let query = "SELECT 1 = 1";
+let query = "SELECT 1 != 1";
 ```
 
 ```bash +exec +pty:standby:100:20
