@@ -17,11 +17,11 @@ PySpark-джобы графа. Rust-примеры запускаются cargo 
 | `01_dataframe_query` | `cargo run --example 01_dataframe_query` | DataFrame и SQL поверх parquet (топ-5 переводов, IBM AML) |
 | `02_logical_plan` | `cargo run --example 02_logical_plan` | логический план запроса (до оптимизаций) |
 | `02_execution_plan` | `cargo run --example 02_execution_plan` | физический план: двухфазная агрегация, pushdown |
-| `03_distributed_query` | `cargo run --release --example 03_distributed_query` | тот же запрос на 4 воркерах datafusion-distributed |
-| `04_distributed_precompute_graph` | `cargo run --release --example 04_distributed_precompute_graph` | граф переводов, hive-запись в `s3://workshop/graph/{vertices,edges}` (bkt=0..f) |
-| `05_distributed_flight_client` | `cargo run --release --example 05_distributed_flight_client -- "..."` | консольный SQL-клиент к Flight SQL серверу |
-| `09_pagerank_cache` | `cargo run --release --example 09_pagerank_cache` | PageRank поверх кешей Ballista (`DataFrame::cache()`), финал — COPY в `s3://workshop/graph/ballista/pageranks`, топ-5 |
-| `10_compare_pageranks` | `cargo run --release --example 10_compare_pageranks` | болванка сравнения Spark/Ballista: план запроса и выборки; без spark-таблиц — подсказка и выход 0 |
+| `03_distributed_query` | `cargo run --example 03_distributed_query` | тот же запрос на 4 воркерах datafusion-distributed |
+| `04_distributed_precompute_graph` | `cargo run --example 04_distributed_precompute_graph` | граф переводов, hive-запись в `s3://workshop/graph/{vertices,edges}` (bkt=0..f) |
+| `05_distributed_flight_client` | `cargo run --example 05_distributed_flight_client -- "..."` | консольный SQL-клиент к Flight SQL серверу |
+| `09_pagerank_cache` | `cargo run --example 09_pagerank_cache` | PageRank поверх кешей Ballista (`DataFrame::cache()`), финал — COPY в `s3://workshop/graph/ballista/pageranks`, топ-5 |
+| `10_compare_pageranks` | `cargo run --example 10_compare_pageranks` | болванка сравнения Spark/Ballista: план запроса и выборки; без spark-таблиц — подсказка и выход 0 |
 | `build_graph.py` (spark/) | `make spark-build_graph` | граф AML на Spark-кластере → `spark/graph/{vertices,edges}` |
 | `pagerank.py` (spark/) | `make spark-pagerank` | PageRank GraphFrames → `spark/graph/pageranks` |
 
@@ -72,7 +72,7 @@ presenterm и d2 живут на хосте (`brew install presenterm d2`), d2 �
 - Rust-тулинг — на хосте: `cargo ...` из корня репо. Кластерные бины
   (distributed-worker, ballista-*, flight-server) на хосте не собирать — их
   собирают контейнеры (`make build-docker`); на хосте — `make build`
-  (примеры и клиентские CLI в debug и release).
+  (примеры и клиентские CLI в debug).
 - **`-j 4` — потолок сборок в docker** (полная параллельная линковка кладёт
   контейнер по OOM, ~12 ГБ). На хосте — дефолтный параллелизм.
 - Никаких комментариев никогда: ни в коде (включая doc-комментарии), ни в
@@ -131,9 +131,9 @@ SPARK-18847); топ-1 по рангу — `070:100428810`. Важна согл�
 | `cargo run --example 01_dataframe_query` | таблица топ-5 переводов (5 строк) |
 | `cargo run --example 02_logical_plan` | план: Limit → Sort → Filter → Projection → TableScan ×2 |
 | `cargo run --example 02_execution_plan` | AggregateExec FinalPartitioned → RepartitionExec Hash(4) → AggregateExec Partial → ProjectionExec → UnionExec → DataSourceExec ×2 |
-| `cargo run --release --example 03_distributed_query` | те же топ-5, исполнено на 4 воркерах |
-| `cargo run --release --example 04_distributed_precompute_graph` | `vertices = 515088`, `edges = 1015736` |
-| `cargo run --release --example 05_distributed_flight_client -- "SELECT count(*) FROM graph_vertices"` | 515088 через Flight SQL |
-| `cargo run --release --example 09_pagerank_cache` | материализация графа и итераций в кешах, `Converged at k`, COPY в `s3://workshop/graph/ballista/pageranks`, топ-5 |
-| `cargo run --release --example 10_compare_pageranks` | без spark-таблиц — подсказка «make provision» и выход 0; после `make provision` — план запроса и выборки |
+| `cargo run --example 03_distributed_query` | те же топ-5, исполнено на 4 воркерах |
+| `cargo run --example 04_distributed_precompute_graph` | `vertices = 515088`, `edges = 1015736` |
+| `cargo run --example 05_distributed_flight_client -- "SELECT count(*) FROM graph_vertices"` | 515088 через Flight SQL |
+| `cargo run --example 09_pagerank_cache` | материализация графа и итераций в кешах, `Converged at k`, COPY в `s3://workshop/graph/ballista/pageranks`, топ-5 |
+| `cargo run --example 10_compare_pageranks` | без spark-таблиц — подсказка «make provision» и выход 0; после `make provision` — план запроса и выборки |
 | `make graphviz` | `curl http://localhost:8787/api/vertex/070:100428810` — рёбра с `is_laundering`; фронт на 5173 |

@@ -21,7 +21,7 @@ COMPOSE_GRAPHVIZ := $(COMPOSE) -f docker-compose.graphviz.yml
 COMPOSE_ALL := docker compose -f docker-compose.yml -f docker-compose.minio.yml -f docker-compose.graphviz.yml -f docker-compose.spark.yml
 
 .DEFAULT_GOAL := help
-.PHONY: help minio-up provision provision-datafusion_cluster distributed-up ballista-up build build-docker down clean spark spark-provision spark-build_graph spark-pagerank spark-export slides pdf graphviz-provision graphviz graphviz-down
+.PHONY: help minio-up provision provision-datafusion_cluster distributed-up ballista-up build build-docker down clean reset spark spark-provision spark-build_graph spark-pagerank spark-export slides pdf graphviz-provision graphviz graphviz-down
 
 help: ## эта справка
 	@awk -F ':.*## ?|:$$' '/^[a-zA-Z][a-zA-Z0-9_-]*:/ { printf "  %-30s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -31,7 +31,7 @@ minio-up: ## MinIO: S3-стор данных (:9000) и веб-консоль (:
 
 provision: minio-up ## [один раз] бакет workshop + миграция AML CSV.gz -> parquet + накат spark-графа из data/spark_graph
 	@$(COMPOSE) exec -T -e MC_HOST_local=http://$(AWS_ACCESS_KEY_ID):$(AWS_SECRET_ACCESS_KEY)@localhost:9000 minio sh -c 'mc mb --ignore-existing local/workshop'
-	$(CARGO) run --release --bin precompute_transactions_data
+	$(CARGO) run --bin precompute_transactions_data
 	@test -d data/spark_graph || { echo "нет data/spark_graph — прогоните make spark-provision spark-build_graph spark-pagerank spark-export"; exit 1; }
 	@$(COMPOSE) exec -T -e MC_HOST_local=http://$(AWS_ACCESS_KEY_ID):$(AWS_SECRET_ACCESS_KEY)@localhost:9000 minio sh -c 'mc rm --recursive --force local/workshop/spark/graph; mc cp --recursive /data-import/spark_graph/ local/workshop/spark/graph/'
 
@@ -44,9 +44,8 @@ distributed-up: ## 4 воркера datafusion-distributed для примеро
 ballista-up: ## ballista-кластер: планировщик + 4 исполнителя (клиент ballista-cli — на хосте; minio стартует по depends_on)
 	$(COMPOSE) up -d --wait ballista-scheduler ballista-executor-1 ballista-executor-2 ballista-executor-3 ballista-executor-4
 
-build: ## клиентские примеры и CLI: debug + release на хосте
+build: ## клиентские примеры и CLI: debug на хосте
 	$(CARGO) build --examples --bin datafusion-cli --bin datafusion-distributed-cli --bin ballista-cli --bin precompute_transactions_data
-	$(CARGO) build --release --examples --bin datafusion-cli --bin datafusion-distributed-cli --bin ballista-cli --bin precompute_transactions_data
 
 build-docker: ## прогреть docker-кэш сборки linux-бинов кластера (-j 4)
 	$(COMPOSE) run --rm cargo cargo build --release --bins -j 4
@@ -57,6 +56,12 @@ down: ## остановить все контейнеры (minio, distributed, b
 clean: ## down + удалить том MinIO с данными
 	$(COMPOSE_ALL) down
 	@docker volume rm workshop_minio-data 2>/dev/null || true
+
+reset: ## down + снести тома данных (minio, spark) проекта workshop и старого datafusion-workshop
+	$(COMPOSE_ALL) down
+	@docker rm -f $$(docker ps -aq --filter "label=com.docker.compose.project=datafusion-workshop") 2>/dev/null || true
+	@docker volume rm workshop_minio-data workshop_spark-jars workshop_spark-py 2>/dev/null || true
+	@docker volume rm datafusion-workshop_minio-data datafusion-workshop_spark-jars datafusion-workshop_spark-py 2>/dev/null || true
 
 ## Spark targets
 spark: ## spark-цели: spark-provision -> spark-build_graph -> spark-pagerank

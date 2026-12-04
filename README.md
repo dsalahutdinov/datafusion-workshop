@@ -23,11 +23,11 @@ make provision                # MinIO + бакет + миграция AML CSV.gz
 cargo run --example 01_dataframe_query                    # DataFrame и SQL поверх parquet (топ-5 переводов)
 cargo run --example 02_logical_plan                       # логический план (до оптимизаций)
 cargo run --example 02_execution_plan                     # физический план (как запрос исполняется)
-cargo run --release --example 03_distributed_query        # тот же запрос на 4 воркерах datafusion-distributed
-cargo run --release --example 04_distributed_precompute_graph  # граф AML + hive-запись в S3
-cargo run --release --example 05_distributed_flight_client -- "SELECT 1"  # клиент Flight SQL
-cargo run --release --example 09_pagerank_cache           # PageRank на Ballista поверх DataFrame::cache()
-cargo run --release --example 10_compare_pageranks        # болванка сравнения рангов Spark и Ballista
+cargo run --example 03_distributed_query        # тот же запрос на 4 воркерах datafusion-distributed
+cargo run --example 04_distributed_precompute_graph  # граф AML + hive-запись в S3
+cargo run --example 05_distributed_flight_client -- "SELECT 1"  # клиент Flight SQL
+cargo run --example 09_pagerank_cache           # PageRank на Ballista поверх DataFrame::cache()
+cargo run --example 10_compare_pageranks        # болванка сравнения рангов Spark и Ballista
 ```
 
 Распределённые примеры требуют кластеры (MinIO каждый тянет по `depends_on`):
@@ -54,9 +54,9 @@ SQL REPL без написания кода (регистрируют `transacti
 `spark_graph_*`; `-c "SQL"` — разовый запрос, `-f файл.sql` — файл):
 
 ```bash
-cargo run --release --bin datafusion-cli                  # локальный REPL поверх parquet в S3
-cargo run --release --bin datafusion-distributed-cli      # тот же REPL поверх кластера (make distributed-up)
-cargo run --release --bin ballista-cli -- --host localhost  # REPL Ballista (make ballista-up)
+cargo run --bin datafusion-cli                  # локальный REPL поверх parquet в S3
+cargo run --bin datafusion-distributed-cli      # тот же REPL поверх кластера (make distributed-up)
+cargo run --bin ballista-cli -- --host localhost  # REPL Ballista (make ballista-up)
 ```
 
 Презентация: `make slides` — TUI [presenterm](https://github.com/mfontanini/presenterm)
@@ -123,8 +123,8 @@ API `:8787` + vite-фронт `:5173`, граф читает из `spark/graph/`
 `graphviz-*`). Сборки в docker — с `-j 4` (больше — OOM контейнера).
 
 Make-цели: `minio-up`, `provision`, `provision-datafusion_cluster`,
-`distributed-up`, `ballista-up`, `build` (примеры и клиентские CLI в debug и
-release), `build-docker`, `down`, `clean` (дополнительно удаляет том MinIO с
+`distributed-up`, `ballista-up`, `build` (примеры и клиентские CLI в debug),
+`build-docker`, `down`, `clean` (дополнительно удаляет том MinIO с
 данными), `spark-provision`, `spark-build_graph`, `spark-pagerank`,
 `spark-export`, `slides`, `pdf`, `graphviz-provision`, `graphviz`,
 `graphviz-down`. Полный список с описаниями — `make help`.

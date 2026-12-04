@@ -133,7 +133,7 @@ agg -> infer: актуальные\n(online features)
 ---
 
 ```bash
-cargo run --release --bin datafusion-cli -- -c "
+cargo run --bin datafusion-cli -- -c "
     SELECT  tx_date, from_account, to_account
     FROM    transactions_by_txdate
     LIMIT   3"
@@ -183,7 +183,7 @@ s3://workshop/transactions_by_txdate/
 ---
 
 ```bash
-cargo run --release --bin datafusion-cli -- -c "
+cargo run --bin datafusion-cli -- -c "
     SELECT   from_account, count(*) AS count \
     FROM     transactions_by_txdate \
     WHERE    ts >=TIMESTAMP '2022-09-18'
@@ -460,7 +460,7 @@ Min/Max PageRank
   входящих связей, хаб (070:100428660)
 
 ```bash
-cargo run --release --bin datafusion-cli -- \
+cargo run --bin datafusion-cli -- \
   -c "
     CREATE EXTERNAL TABLE pageranks
     STORED AS PARQUET
@@ -675,7 +675,7 @@ df.show()
 datafusion-cli: вершины графа
 ---
 ```bash
-cargo run --release --bin datafusion-cli -- \
+cargo run --bin datafusion-cli -- \
   -c "
       SELECT DISTINCT id, substr(md5(id), 1, 1) AS bkt
       FROM (
@@ -693,7 +693,7 @@ datafusion-cli: ребра графа
 ---
 
 ```bash
-cargo run --release --bin datafusion-cli -- \
+cargo run --bin datafusion-cli -- \
   -c "
       SELECT src, dst, total, txs, substr(md5(src), 1, 1) AS bkt
       FROM ( SELECT from_account AS src,
@@ -852,7 +852,7 @@ Execution Plan (EXPLAIN)
 ---
 
 ```bash +exec +pty:standby:100:24
-cargo run --release --bin datafusion-cli -- \
+cargo run --bin datafusion-cli -- \
   -c "
       EXPLAIN SELECT DISTINCT id, substr(md5(id), 1, 1) AS bkt
       FROM (
@@ -1018,7 +1018,7 @@ Distributed Execution Plan (EXPLAIN)
 ---
 
 ```bash
-cargo run --release --bin datafusion-distributed-cli --   -c "
+cargo run --bin datafusion-distributed-cli --   -c "
       EXPLAIN SELECT src, dst, total, txs, substr(md5(src), 1, 1) AS bkt
       FROM ( SELECT from_account AS src,
                     to_account AS dst,
@@ -1223,7 +1223,7 @@ Distributed: собираем вершины графа (vertices)
 ---
 
 ```bash
-cargo run --release --bin datafusion-distributed-cli -- \
+cargo run --bin datafusion-distributed-cli -- \
   -c "COPY (
         SELECT account, substr(md5(account), 1, 1) AS bkt
         FROM (
@@ -1242,7 +1242,7 @@ Distributed: собираем вершины графа (vertices)
 ---
 
 ```bash
-cargo run --release --bin datafusion-distributed-cli -- \
+cargo run --bin datafusion-distributed-cli -- \
   -c "CREATE EXTERNAL TABLE distributed_graph_vertices
       STORED AS PARQUET
       LOCATION 's3://workshop/distributed/graph/vertices/'
@@ -1255,7 +1255,7 @@ cargo run --release --bin datafusion-distributed-cli -- \
 Distributed: собираем ребра графа (enges)
 ---
 ```bash
-cargo run --release --bin datafusion-distributed-cli -- \
+cargo run --bin datafusion-distributed-cli -- \
   -c "COPY (
         SELECT src, dst,
                sum(amount_paid) AS total,
@@ -1275,7 +1275,7 @@ cargo run --release --bin datafusion-distributed-cli -- \
 Distributed: собираем ребра графа (enges)
 ---
 ```bash
-cargo run --release --bin datafusion-distributed-cli -- \
+cargo run --bin datafusion-distributed-cli -- \
   -c "CREATE EXTERNAL TABLE distributed_graph_edges
       STORED AS PARQUET
       LOCATION 's3://workshop/distributed/graph/edges/'
@@ -1332,7 +1332,7 @@ coord -> s3
 по партиционной колонке:
 
 ```bash +exec +pty:standby:100:8
-DF_TARGET_PARTITIONS=1 cargo run --release --bin datafusion-cli -- -q \
+DF_TARGET_PARTITIONS=1 cargo run --bin datafusion-cli -- -q \
   -c "EXPLAIN SELECT src, dst, total, txs FROM spark_graph_edges \
       WHERE bkt = '4' AND src = '070:100428810'" \
   | grep -o 'file_groups={[^}]*}'
@@ -1416,7 +1416,7 @@ ballista-cli: запуск и запрос
 ---
 
 ```bash +exec +pty:standby:100:32
-cargo run --release --bin ballista-cli -- --host localhost --file ballista/00_graph_build.sql
+cargo run --bin ballista-cli -- --host localhost --file ballista/00_graph_build.sql
 
 
 
@@ -1591,7 +1591,7 @@ COPY (
 ---
 
 ```bash +exec +pty:standby:100:32
-cargo run --release --example 09_pagerank_cache
+cargo run --example 09_pagerank_cache
 ```
 <!-- end_slide -->
 
@@ -1602,7 +1602,7 @@ EXPLAIN не читает данные, но pruning уже виден в пла
 count(*) посчитан по статистике раздела, без открытия файлов:
 
 ```bash +exec +pty:standby:100:12
-cargo run --release --bin datafusion-cli -- -q \
+cargo run --bin datafusion-cli -- -q \
   -c "EXPLAIN SELECT count(*) FROM transactions_by_txdate \
       WHERE tx_date = '2022-09-05';"
 ```
@@ -1624,7 +1624,7 @@ cargo run --release --bin datafusion-cli -- -q \
 Узкая проекция и LIMIT поверх сортировки тоже видны в плане:
 
 ```bash +exec +pty:standby:100:20
-cargo run --release --bin datafusion-cli -- -q \
+cargo run --bin datafusion-cli -- -q \
   -c "EXPLAIN SELECT from_account, amount_paid FROM transactions_by_txdate \
       WHERE tx_date = '2022-09-05' LIMIT 3;" \
   -c "CREATE EXTERNAL TABLE ballista_pageranks STORED AS PARQUET \
@@ -1651,7 +1651,7 @@ cargo run --release --bin datafusion-cli -- -q \
 
 
 ```bash +exec +pty:standby:100:24
-cargo run --release --bin datafusion-cli -- -q \
+cargo run --bin datafusion-cli -- -q \
   -c "CREATE EXTERNAL TABLE ballista_pageranks STORED AS PARQUET \
       LOCATION 's3://workshop/graph/ballista/pageranks/'" \
   -c "SELECT id, round(rank, 4) AS rank FROM ballista_pageranks \
@@ -1686,7 +1686,7 @@ edges.count().await?;
 несовпадений; spark_graph_pageranks datafusion-cli регистрирует сам:
 
 ```bash +exec +pty:standby:100:16
-cargo run --release --bin datafusion-cli -- -q \
+cargo run --bin datafusion-cli -- -q \
   -c "CREATE EXTERNAL TABLE ballista_pageranks STORED AS PARQUET \
       LOCATION 's3://workshop/graph/ballista/pageranks/'" \
       -c "SELECT count(*) AS mismatches
@@ -1711,7 +1711,7 @@ let query = "SELECT 1 = 1";
 ```
 
 ```bash +exec +pty:standby:100:20
-cargo run --release --example 10_compare_pageranks
+cargo run --example 10_compare_pageranks
 ```
 
 <!-- pause -->

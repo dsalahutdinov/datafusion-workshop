@@ -6,19 +6,19 @@ make provision
 make build
 
 # данные изучить данные о транзакциях
-cargo run --release --bin datafusion-cli -- -c "
+cargo run --bin datafusion-cli -- -c "
                       SELECT  tx_date, from_account, to_account
                       FROM    transactions_by_txdate
                       LIMIT   3"
 
 # посмотреть EXPLAIN
-cargo run --release --bin datafusion-cli -- -c "
+cargo run --bin datafusion-cli -- -c "
                       EXPLAIN SELECT  tx_date, from_account, to_account
                       FROM    transactions_by_txdate
                       LIMIT   3"
 
 # Пример фичи "кол-во платежей за 180 дней"
-cargo run --release --bin datafusion-cli -- -c "
+cargo run --bin datafusion-cli -- -c "
                       SELECT   from_account, count(*) AS count \
                       FROM     transactions_by_txdate \
                       WHERE    ts >=TIMESTAMP '2022-09-18'
@@ -38,7 +38,7 @@ make spark-pagerank
 
 
 # Определить вершины с min/max pagerank
-cargo run --release --bin datafusion-cli -- \
+cargo run --bin datafusion-cli -- \
                  -c "
                    CREATE EXTERNAL TABLE pageranks
                    STORED AS PARQUET
@@ -50,7 +50,7 @@ cargo run --release --bin datafusion-cli -- \
                pagerank DESC LIMIT 1"
 
 
-cargo run --release --bin datafusion-cli -- \
+cargo run --bin datafusion-cli -- \
   -c "
       EXPLAIN SELECT DISTINCT id, substr(md5(id), 1, 1) AS bkt
       FROM (
@@ -60,7 +60,7 @@ cargo run --release --bin datafusion-cli -- \
       )
   "
 
-cargo run --release --bin datafusion-cli -- \
+cargo run --bin datafusion-cli -- \
   -c "
       SELECT src, dst, total, txs, substr(md5(src), 1, 1) AS bkt
       FROM ( SELECT from_account AS src,
@@ -73,7 +73,7 @@ cargo run --release --bin datafusion-cli -- \
   "
 
 #  посмотреть explain
-cargo run --release --bin datafusion-cli -- \
+cargo run --bin datafusion-cli -- \
   -c "
       EXPLAIN SELECT DISTINCT id, substr(md5(id), 1, 1) AS bkt
       FROM (
@@ -86,7 +86,7 @@ cargo run --release --bin datafusion-cli -- \
 # запустить distributed workers
 make distributed-up
 
-cargo run --release --bin datafusion-distributed-cli --   -c "
+cargo run --bin datafusion-distributed-cli --   -c "
       SELECT src, dst, total, txs, substr(md5(src), 1, 1) AS bkt
       FROM ( SELECT from_account AS src,
                     to_account AS dst,
@@ -97,7 +97,7 @@ cargo run --release --bin datafusion-distributed-cli --   -c "
            )
   "
 
-cargo run --release --bin datafusion-distributed-cli --   -c "
+cargo run --bin datafusion-distributed-cli --   -c "
       EXPLAIN SELECT src, dst, total, txs, substr(md5(src), 1, 1) AS bkt
       FROM ( SELECT from_account AS src,
                     to_account AS dst,
@@ -108,7 +108,7 @@ cargo run --release --bin datafusion-distributed-cli --   -c "
            )
   "
 # сохранить вершины
-cargo run --release --bin datafusion-distributed-cli -- \
+cargo run --bin datafusion-distributed-cli -- \
   -c "COPY (
         SELECT account, substr(md5(account), 1, 1) AS bkt
         FROM (
@@ -120,14 +120,14 @@ cargo run --release --bin datafusion-distributed-cli -- \
       ) TO 's3://workshop/distributed/graph/vertices/' STORED AS PARQUET PARTITIONED BY (bkt)"
 
  # посмотреть сколько их
-cargo run --release --bin datafusion-distributed-cli -- \
+cargo run --bin datafusion-distributed-cli -- \
   -c "CREATE EXTERNAL TABLE distributed_graph_vertices
       STORED AS PARQUET
       LOCATION 's3://workshop/distributed/graph/vertices/'
       PARTITIONED BY (bkt)" \
   -c "SELECT count(*) AS accounts FROM distributed_graph_vertices"
 
-cargo run --release --bin datafusion-distributed-cli -- \
+cargo run --bin datafusion-distributed-cli -- \
   -c "COPY (
         SELECT src, dst,
                sum(amount_paid) AS total,
@@ -143,7 +143,7 @@ cargo run --release --bin datafusion-distributed-cli -- \
       ) TO 's3://workshop/distributed/graph/edges/' STORED AS PARQUET PARTITIONED BY (bkt)"
 
 # Посмотреть сколько их
-cargo run --release --bin datafusion-distributed-cli -- \
+cargo run --bin datafusion-distributed-cli -- \
   -c "CREATE EXTERNAL TABLE distributed_graph_edges
       STORED AS PARQUET
       LOCATION 's3://workshop/distributed/graph/edges/'
@@ -156,5 +156,5 @@ make down
 make ballista-up
 
 # ознакомится с примером построения графа
-cargo run --release --example 01_dataframe_query
+cargo run --example 01_dataframe_query
 ```
