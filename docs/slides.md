@@ -1903,23 +1903,10 @@ volga-project/volga
 Заключение
 ---
 
-- прошли путь от локального DataFrame/SQL до кластера: планы (02),
-  datafusion-distributed (03–05), Ballista (99)
-- построили граф транзакций AML в S3 (04): вершины-счета и рёбра
-  с флагом фрода, hive-партиции по bkt; тот же граф собран и на
-  Spark + GraphFrames
-- PageRank на кластере Ballista — целиком в кешах исполнителей
-  (`DataFrame::cache()` в Ballista 56): итерации не покидают
-  кластер, в S3 пишется только финальная нормализация
-- сверились с GraphFrames джойном рангов: 0 несовпадений на всех
-  515 088 вершинах (порог 1e-3)
-- паттерн «тяжёлое — материализуем»: COPY руками исполнителей,
-  CREATE EXTERNAL TABLE, кеш — пиннованные шаффлы; джобы и стадии —
-  в REST планировщика
-- всё воспроизводится локально: инфраструктура в docker compose
-  (`make distributed-up ballista-up`), примеры — `cargo run` из корня
-  репо; обещание начала выполнено — свой «Spark» на Rust + S3
-  собран из готовых частей
+- посмотрели планы запросов, datafusion-distributed и Ballista
+- собрали граф транзакций AML в S3 — как Spark + GraphFrames
+- PageRank на Ballista — сошёлся с GraphFrames
+- воспроизводится локально: docker compose + `cargo run`
 
 <!-- end_slide -->
 

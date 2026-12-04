@@ -1,10 +1,11 @@
-
-
-
-```
+Provision:
+```bash
 make provision
 make build
+```
 
+Datafusion
+```bash
 # данные изучить данные о транзакциях
 cargo run --bin datafusion-cli -- -c "
                       SELECT  tx_date, from_account, to_account
@@ -82,7 +83,10 @@ cargo run --bin datafusion-cli -- \
           SELECT to_account AS id FROM transactions_by_txdate
       )
   "
+```
 
+Datafustion distributed
+```bash
 # запустить distributed workers
 make distributed-up
 
@@ -150,11 +154,20 @@ cargo run --bin datafusion-distributed-cli -- \
       PARTITIONED BY (bkt)" \
   -c "SELECT count(*) AS edges FROM distributed_graph_edges"
 
-make down
+make distributed-down
 
+```
 
+Ballista:
+```bash
 make ballista-up
 
-# ознакомится с примером построения графа
-cargo run --example 01_dataframe_query
+cargo run --bin ballista-cli -- \
+    --host localhost \
+    --file ballista/00_graph_build.sql
+    
+cargo run --example 09_pagerank_cache
+cargo run --example 10_compare_pageranks
+
+make ballista-down
 ```
