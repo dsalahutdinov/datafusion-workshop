@@ -2,7 +2,7 @@ x-spark-node: &spark-node
   image: apache/spark:3.5.6
   env_file: .env
   volumes:
-    - ..:/workspace
+    - .:/workspace/workshop
 
 services:
   spark-master:
@@ -55,7 +55,7 @@ services:
     environment:
       PYTHONPATH: /opt/spark-py
     volumes:
-      - ..:/workspace
+      - .:/workspace/workshop
       - spark-jars:/opt/spark-jars
       - spark-py:/opt/spark-py
     depends_on:

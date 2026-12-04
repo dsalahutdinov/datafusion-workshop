@@ -1,7 +1,7 @@
 name: workshop
 
 x-workshop-volumes: &workshop-volumes
-  - ..:/workspace
+  - .:/workspace/workshop
   - workshop-target:/workspace/workshop/target
   - cargo-registry:/usr/local/cargo/registry
   - cargo-bin:/usr/local/cargo/bin
