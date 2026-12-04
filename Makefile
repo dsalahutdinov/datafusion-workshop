@@ -21,7 +21,7 @@ COMPOSE_GRAPHVIZ := $(COMPOSE) -f docker-compose.graphviz.yml
 COMPOSE_ALL := docker compose -f docker-compose.yml -f docker-compose.minio.yml -f docker-compose.graphviz.yml -f docker-compose.spark.yml
 
 .DEFAULT_GOAL := help
-.PHONY: help minio-up provision provision-datafusion_cluster distributed-up ballista-up build build-docker down clean spark spark-provision spark-build_graph spark-pagerank slides pdf graphviz-provision graphviz graphviz-down
+.PHONY: help minio-up provision provision-datafusion_cluster distributed-up ballista-up build build-docker down clean spark spark-provision spark-build_graph spark-pagerank spark-export slides pdf graphviz-provision graphviz graphviz-down
 
 help: ## эта справка
 	@awk -F ':.*## ?|:$$' '/^[a-zA-Z][a-zA-Z0-9_-]*:/ { printf "  %-30s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -29,9 +29,11 @@ help: ## эта справка
 minio-up: ## MinIO: S3-стор данных (:9000) и веб-консоль (:9001, minioadmin/minioadmin)
 	@$(COMPOSE) up -d --wait minio
 
-provision: minio-up ## [один раз] бакет workshop + миграция AML CSV.gz -> parquet в transactions_by_txdate
+provision: minio-up ## [один раз] бакет workshop + миграция AML CSV.gz -> parquet + накат spark-графа из data/spark_graph
 	@$(COMPOSE) exec -T -e MC_HOST_local=http://$(AWS_ACCESS_KEY_ID):$(AWS_SECRET_ACCESS_KEY)@localhost:9000 minio sh -c 'mc mb --ignore-existing local/workshop'
 	$(CARGO) run --release --bin precompute_transactions_data
+	@test -d data/spark_graph || { echo "нет data/spark_graph — прогоните make spark-provision spark-build_graph spark-pagerank spark-export"; exit 1; }
+	@$(COMPOSE) exec -T -e MC_HOST_local=http://$(AWS_ACCESS_KEY_ID):$(AWS_SECRET_ACCESS_KEY)@localhost:9000 minio sh -c 'mc rm --recursive --force local/workshop/spark/graph; mc cp --recursive /data-import/spark_graph/ local/workshop/spark/graph/'
 
 provision-datafusion_cluster: ## [один раз] прогрев linux-бинов кластера в docker-кэше (-j 4)
 	$(COMPOSE) run --rm cargo cargo build --release --bin distributed-worker --bin distributed-flight-server --bin ballista-scheduler --bin ballista-executor -j 4
@@ -59,21 +61,15 @@ clean: ## down + удалить том MinIO с данными
 ## Spark targets
 spark: ## spark-цели: spark-provision -> spark-build_graph -> spark-pagerank
 
-spark-provision: ## [один раз] spark: jars (GraphFrames, hadoop-aws) и пакет graphframes-py в тома кластера
+spark-provision: ## [один раз] spark: jars (GraphFrames, hadoop-aws) и пакет graphframes-py в тома кластера (падает при неудачном скачивании)
 	@$(COMPOSE_SPARK) run --rm spark-provision sh -c '\
+		set -e; \
 		J=/opt/spark-jars; \
-		test -f $$J/graphframes-spark3_2.12-0.12.3.jar || \
-			curl -fsSL -o $$J/graphframes-spark3_2.12-0.12.3.jar \
-				https://repo1.maven.org/maven2/io/graphframes/graphframes-spark3_2.12/0.12.3/graphframes-spark3_2.12-0.12.3.jar; \
-		test -f $$J/graphframes-graphx-spark3_2.12-0.12.3.jar || \
-			curl -fsSL -o $$J/graphframes-graphx-spark3_2.12-0.12.3.jar \
-				https://repo1.maven.org/maven2/io/graphframes/graphframes-graphx-spark3_2.12/0.12.3/graphframes-graphx-spark3_2.12-0.12.3.jar; \
-		test -f $$J/hadoop-aws-3.3.4.jar || \
-			curl -fsSL -o $$J/hadoop-aws-3.3.4.jar \
-				https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar; \
-		test -f $$J/aws-java-sdk-bundle-1.12.262.jar || \
-			curl -fsSL -o $$J/aws-java-sdk-bundle-1.12.262.jar \
-				https://repo1.maven.org/maven2/com/amazonaws/aws-java-sdk-bundle-1.12.262/aws-java-sdk-bundle-1.12.262.jar; \
+		dl() { test -f "$$2" || { curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors -o "$$2.tmp" "$$1" && mv "$$2.tmp" "$$2"; }; }; \
+		dl https://repo1.maven.org/maven2/io/graphframes/graphframes-spark3_2.12/0.12.3/graphframes-spark3_2.12-0.12.3.jar $$J/graphframes-spark3_2.12-0.12.3.jar; \
+		dl https://repo1.maven.org/maven2/io/graphframes/graphframes-graphx-spark3_2.12/0.12.3/graphframes-graphx-spark3_2.12-0.12.3.jar $$J/graphframes-graphx-spark3_2.12-0.12.3.jar; \
+		dl https://repo1.maven.org/maven2/org/apache/hadoop/hadoop-aws/3.3.4/hadoop-aws-3.3.4.jar $$J/hadoop-aws-3.3.4.jar; \
+		dl https://repo1.maven.org/maven2/com/amazonaws/aws-java-sdk-bundle/1.12.262/aws-java-sdk-bundle-1.12.262.jar $$J/aws-java-sdk-bundle-1.12.262.jar; \
 		test -d /opt/spark-py/graphframes -a -d /opt/spark-py/typing_extensions || \
 			pip install --target /opt/spark-py graphframes-py==0.12.3 typing_extensions==4.12.2; \
 		ARCH=$$(uname -m); \
@@ -85,6 +81,9 @@ spark-provision: ## [один раз] spark: jars (GraphFrames, hadoop-aws) и �
 			pip install --target /opt/spark-py --only-binary=:all: \
 				--platform $$NUMPY_PLATFORM --python-version 3.8 \
 				--implementation cp --abi $$NUMPY_ABI numpy==1.24.4; \
+		for f in $$J/*.jar; do \
+			test "$$(head -c 2 "$$f")" = PK || { echo "битый jar: $$f"; exit 1; }; \
+		done; \
 		ls -la $$J /opt/spark-py'
 
 spark-build_graph: ## граф AML на Spark-кластере: вершины и рёбра, запись в spark/graph (кластер поднимает сама: мастер + 2 воркера, UI мастера 8080; minio стартует по depends_on)
@@ -94,6 +93,10 @@ spark-build_graph: ## граф AML на Spark-кластере: вершины �
 spark-pagerank: spark-build_graph ## PageRank GraphFrames поверх spark/graph, запись в spark/graph/pageranks
 	$(COMPOSE_SPARK) up -d --wait spark-master spark-worker-1 spark-worker-2
 	$(call spark-submit,pagerank)
+
+spark-export: minio-up ## выгрузить spark/graph из MinIO в data/spark_graph (для коммита; накатывает make provision)
+	rm -rf data/spark_graph
+	@$(COMPOSE) exec -T -e MC_HOST_local=http://$(AWS_ACCESS_KEY_ID):$(AWS_SECRET_ACCESS_KEY)@localhost:9000 minio sh -c 'mc mirror --overwrite local/workshop/spark/graph /data-import/spark_graph'
 
 spark-submit = $(COMPOSE_SPARK) run --rm spark-client /opt/spark/bin/spark-submit \
 	--master spark://spark-master:7077 \

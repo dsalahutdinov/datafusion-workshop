@@ -19,7 +19,7 @@ async fn main() -> Result<()> {
 
     let spark = register_workshop_tables(&ctx).await?;
     if !spark {
-        println!("spark_graph_* не зарегистрированы — запустите make spark-provision и make spark-pagerank");
+        println!("spark_graph_* не зарегистрированы — запустите make provision");
         return Ok(());
     }
 

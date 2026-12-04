@@ -14,10 +14,11 @@ query engine на Rust поверх Apache Arrow: путь от локально
 пиннутый тулчейн из `rust-toolchain.toml` (1.99.1; rustup скачает при первом
 запуске). Кластерные узлы живут в docker compose: код монтируется с хоста,
 кэши сборки — в docker-томах. Данные готовит только `make provision`
-(миграция AML CSV → parquet в MinIO, ~минута) — примеры сами их не готовят.
+(миграция AML CSV → parquet + накат готового графа в MinIO, ~минута) —
+примеры сами их не готовят.
 
 ```bash
-make provision                # MinIO + бакет + миграция AML CSV.gz -> parquet (один раз)
+make provision                # MinIO + бакет + миграция AML CSV.gz -> parquet + накат spark-графа (один раз)
 
 cargo run --example 01_dataframe_query                    # DataFrame и SQL поверх parquet (топ-5 переводов)
 cargo run --example 02_logical_plan                       # логический план (до оптимизаций)
@@ -38,12 +39,15 @@ docker compose up -d distributed-flight-server       # Flight SQL сервер (
 make provision-datafusion_cluster                    # [один раз] прогрев linux-бинов кластера в docker-кэш
 ```
 
-Spark-пайплайн графа (для сравнения PageRank и для визуализатора):
+Данные Spark-пайплайна (`spark_graph_*` — пример 10, сравнение с Ballista,
+визуализатор) накатывает `make provision` из `data/spark_graph/`; сам
+пайплайн нужен, чтобы их перегенерировать:
 
 ```bash
-make spark-provision     # [один раз] jars GraphFrames/hadoop-aws и graphframes-py
+make spark-provision     # [один раз] jars GraphFrames/hadoop-aws и graphframes-py (падает при неудачном скачивании)
 make spark-build_graph   # граф AML: вершины и рёбра -> spark/graph
 make spark-pagerank      # PageRank GraphFrames -> spark/graph/pageranks
+make spark-export        # выгрузить spark/graph из MinIO в data/spark_graph (для коммита)
 ```
 
 SQL REPL без написания кода (регистрируют `transactions_by_txdate`,
@@ -121,9 +125,9 @@ API `:8787` + vite-фронт `:5173`, граф читает из `spark/graph/`
 Make-цели: `minio-up`, `provision`, `provision-datafusion_cluster`,
 `distributed-up`, `ballista-up`, `build` (примеры и клиентские CLI в debug и
 release), `build-docker`, `down`, `clean` (дополнительно удаляет том MinIO с
-данными), `spark-provision`, `spark-build_graph`, `spark-pagerank`, `slides`,
-`pdf`, `graphviz-provision`, `graphviz`, `graphviz-down`. Полный список с
-описаниями — `make help`.
+данными), `spark-provision`, `spark-build_graph`, `spark-pagerank`,
+`spark-export`, `slides`, `pdf`, `graphviz-provision`, `graphviz`,
+`graphviz-down`. Полный список с описаниями — `make help`.
 
 Адреса клиенту не нужны: `src/common.rs` при старте читает `.env` через
 `load_dotenv()` — не-адресные ключи ставит (если их нет в окружении),
@@ -142,12 +146,15 @@ IBM AML (HI-Small): 5 млн переводов с разметкой отмыв
 (оригинал — Kaggle:
 [IBM Transactions for Anti Money Laundering (AML)](https://www.kaggle.com/datasets/ealtman2019/ibm-transactions-for-anti-money-laundering-aml)).
 
-`make provision` (бинарь `precompute_transactions_data`, перезаписывает
-целиком) кладёт в бакет `s3://workshop/transactions_by_txdate/` parquet с
-колонками `ts`, `from_account`/`to_account` (`банк:счёт`), `amount_paid`,
-`is_laundering` и hive-партициями `tx_date=YYYY-MM-DD/`. Результаты примеров
+`make provision` готовит все данные разом. Миграция (бинарь
+`precompute_transactions_data`, перезаписывает целиком) кладёт в бакет
+`s3://workshop/transactions_by_txdate/` parquet с колонками `ts`,
+`from_account`/`to_account` (`банк:счёт`), `amount_paid`, `is_laundering` и
+hive-партициями `tx_date=YYYY-MM-DD/`; затем из `data/spark_graph/` (~40 МБ
+parquet в репо — результат Spark-пайплайна: вершины и рёбра с hive-партициями
+`bkt=0..f`, ранги GraphFrames) накатывается `spark/graph/{vertices,edges,pageranks}` —
+без него не заведутся пример 10 и визуализатор. Результаты примеров
 живут там же: `graph/{vertices,edges}` (пример 04, hive-партиции `bkt=0..f`),
-`spark/graph/{vertices,edges,pageranks}` (Spark-пайплайн),
 `graph/ballista/pageranks` (пример 09); каждый запуск чистит свой префикс.
 Локальных артефактов воркшоп не оставляет — всё в docker-томе MinIO,
 `make clean` удаляет его целиком.

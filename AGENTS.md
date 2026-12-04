@@ -54,10 +54,10 @@ datafusion-distributed, резолвер воркеров с localhost-фолб�
 
 Make-цели: `minio-up`, `provision`, `provision-datafusion_cluster`,
 `distributed-up`, `ballista-up`, `build`, `build-docker`, `down`, `clean`,
-`spark-provision`, `spark-build_graph`, `spark-pagerank`, `slides`, `pdf`,
-`graphviz-provision`, `graphviz`, `graphviz-down`, `help` (описания целей —
-в `##`-аннотациях). Flight SQL сервер — compose-сервис, отдельной make-цели
-нет: `docker compose up -d distributed-flight-server`.
+`spark-provision`, `spark-build_graph`, `spark-pagerank`, `spark-export`,
+`slides`, `pdf`, `graphviz-provision`, `graphviz`, `graphviz-down`, `help`
+(описания целей — в `##`-аннотациях). Flight SQL сервер — compose-сервис,
+отдельной make-цели нет: `docker compose up -d distributed-flight-server`.
 
 Презентация: `make slides` — TUI presenterm'а (Development-режим, вотчит
 `docs/slides.md`; Ctrl+R — перечитать; exec-сниппеты ждут корень репо в cwd;
@@ -104,6 +104,12 @@ presenterm и d2 живут на хосте (`brew install presenterm d2`), d2 �
 данные сами не готовят. `.env` под git намеренно: креды локального MinIO не
 секретны.
 
+`data/spark_graph/` (~40 МБ parquet) — выгруженный из MinIO результат
+Spark-пайплайна: `vertices`/`edges` (hive-партиции `bkt=0..f`) и `pageranks`;
+лежит в репо, `make provision` накатывает его в
+`s3://workshop/spark/graph/` (предварительно чистит префикс). Перегенерация:
+`spark-build_graph` → `spark-pagerank` → `spark-export` → коммит.
+
 Числовые эталоны привязаны к данным: граф — 515088 вершин / 1015736 рёбер;
 сумма рангов PageRank = n (пример 09 повторяет нормализацию GraphFrames,
 SPARK-18847); топ-1 по рангу — `070:100428810`. Важна согласованность между
@@ -111,10 +117,11 @@ SPARK-18847); топ-1 по рангу — `070:100428810`. Важна согл�
 
 ## Валидация: все примеры запускаются
 
-Первичная подготовка: `make provision`; для spark-джоб ещё `make
-spark-provision`; кластеры под примерами — см. «Инфраструктура» (MinIO
-стартует по `depends_on`); разово прогреть linux-бины —
-`make provision-datafusion_cluster`. Прогон по порядку:
+Первичная подготовка: `make provision` (миграция AML + накат `data/spark_graph/`
+в MinIO — без него пример 10 и визуализатор не заведутся); кластеры под
+примерами — см. «Инфраструктура» (MinIO стартует по `depends_on`); разово
+прогреть linux-бины — `make provision-datafusion_cluster`. Spark-цели —
+перегенерация графа/рангов с последующим `make spark-export`. Прогон по порядку:
 
 | Команда | Ожидаемый результат |
 |---|---|
@@ -128,5 +135,5 @@ spark-provision`; кластеры под примерами — см. «Инф�
 | `cargo run --release --example 04_distributed_precompute_graph` | `vertices = 515088`, `edges = 1015736` |
 | `cargo run --release --example 05_distributed_flight_client -- "SELECT count(*) FROM graph_vertices"` | 515088 через Flight SQL |
 | `cargo run --release --example 09_pagerank_cache` | материализация графа и итераций в кешах, `Converged at k`, COPY в `s3://workshop/graph/ballista/pageranks`, топ-5 |
-| `cargo run --release --example 10_compare_pageranks` | без spark-таблиц — подсказка «make spark-provision / spark-pagerank» и выход 0; с ними — план запроса и выборки |
+| `cargo run --release --example 10_compare_pageranks` | без spark-таблиц — подсказка «make provision» и выход 0; после `make provision` — план запроса и выборки |
 | `make graphviz` | `curl http://localhost:8787/api/vertex/070:100428810` — рёбра с `is_laundering`; фронт на 5173 |

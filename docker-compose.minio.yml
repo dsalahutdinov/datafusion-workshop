@@ -10,6 +10,7 @@ services:
       MINIO_ROOT_PASSWORD: ${AWS_SECRET_ACCESS_KEY}
     volumes:
       - minio-data:/data
+      - ./data:/data-import
     healthcheck:
       test: ["CMD", "mc", "ready", "local"]
       interval: 5s

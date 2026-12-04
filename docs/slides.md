@@ -1703,8 +1703,8 @@ cargo run --release --bin datafusion-cli -- -q \
 ---
 
 Пример поднимает сессию, регистрирует `spark_graph_*` и `ballista_pageranks`, исполняет
-фейковый запрос и печатает оба плана. Нужен граф Spark
-(`make spark-provision` и `make spark-pagerank`):
+фейковый запрос и печатает оба плана. Нужен граф Spark — его накатывает
+`make provision`:
 
 ```rust
 let query = "SELECT 1 = 1";

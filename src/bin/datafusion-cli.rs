@@ -59,7 +59,7 @@ async fn build_context(
     if !spark_tables {
         println!(
             "Таблицы spark_graph_* зарегистрированы не полностью — \
-             запустите make spark-graph и spark-pagerank"
+             запустите make provision"
         );
     }
     Ok(ctx)
